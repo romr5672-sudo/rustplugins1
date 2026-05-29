@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Админ-панель | Rust Plugins</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #0a0a0a;
+            font-family: 'Segoe UI', monospace;
+            padding: 20px;
+            color: #fff;
+        }
+        .admin-container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .header {
+            background: linear-gradient(135deg, #ff4444, #cc3333);
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .section {
+            background: #1a1a1a;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 30px;
+            border: 1px solid #333;
+        }
+        h2 {
+            color: #ff4444;
+            margin-bottom: 20px;
+        }
+        input, textarea {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0;
+            background: #2a2a2a;
+            border: 1px solid #444;
+            color: white;
+            border-radius: 5px;
+        }
+        button {
+            background: #ff4444;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        button:hover {
+            background: #cc3333;
+        }
+        .item-list {
+            margin-top: 20px;
+        }
+        .item {
+            background: #2a2a2a;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .delete-btn {
+            background: #ff0000;
+            padding: 5px 15px;
+        }
+        .logout-btn {
+            background: #333;
+        }
+        .login-box {
+            max-width: 400px;
+            margin: 100px auto;
+            text-align: center;
+        }
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="loginPanel" class="login-box">
+        <h1>👑 Админ-панель</h1>
+        <input type="email" id="adminEmail" placeholder="Email">
+        <input type="password" id="adminPassword" placeholder="Пароль">
+        <button id="loginBtn">Войти как админ</button>
+        <p style="margin-top:20px;color:#888;">Только первый зарегистрированный пользователь имеет доступ</p>
+    </div>
+
+    <div id="adminContent" class="admin-container hidden">
+        <div class="header">
+            <h1>⚙ Управление сайтом Rust Plugins</h1>
+            <button id="logoutBtn" class="logout-btn">Выйти</button>
+        </div>
+
+        <!-- Управление плагинами -->
+        <div class="section">
+            <h2>📦 Плагины</h2>
+            <input type="text" id="pluginName" placeholder="Название плагина">
+            <input type="text" id="pluginImage" placeholder="URL картинки">
+            <textarea id="pluginDesc" rows="3" placeholder="Описание плагина"></textarea>
+            <input type="text" id="pluginDownload" placeholder="Ссылка на скачивание">
+            <button id="addPluginBtn">➕ Добавить плагин</button>
+            <div id="pluginsList" class="item-list"></div>
+        </div>
+
+        <!-- Управление новостями -->
+        <div class="section">
+            <h2>📰 Новости</h2>
+            <input type="text" id="newsTitle" placeholder="Заголовок новости">
+            <textarea id="newsContent" rows="3" placeholder="Текст новости"></textarea>
+            <button id="addNewsBtn">➕ Добавить новость</button>
+            <div id="newsList" class="item-list"></div>
+        </div>
+
+        <!-- Настройки хостинга -->
+        <div class="section">
+            <h2>🌐 Хостинг</h2>
+            <textarea id="hostingDesc" rows="5" placeholder="Описание хостинга, цены, условия..."></textarea>
+            <button id="saveHostingBtn">💾 Сохранить описание хостинга</button>
+            <div id="hostingStatus" style="margin-top: 10px; color: #0f0;"></div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { 
+            db, auth, collection, addDoc, getDocs, deleteDoc, doc,
+            query, where, onAuthStateChanged, signOut, updateDoc, getDoc
+        } from './firebase-config.js';
+
+        let currentAdmin = null;
+
+        // Проверка админа
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                const usersRef = collection(db, "users");
+                const q = query(usersRef, where("uid", "==", user.uid));
+                const querySnapshot = await getDocs(q);
+                let isAdmin = false;
+                querySnapshot.forEach(doc => {
+                    if (doc.data().role === 'admin') isAdmin = true;
+                });
+                
+                if (isAdmin) {
+                    currentAdmin = user;
+                    document.getElementById('loginPanel').classList.add('hidden');
+                    document.getElementById('adminContent').classList.remove('hidden');
+                    loadPlugins();
+                    loadNews();
+                    loadHostingDesc();
+                } else {
+                    document.getElementById('loginPanel').classList.remove('hidden');
+                    document.getElementById('adminContent').classList.add('hidden');
+                    alert('У вас нет прав администратора');
+                }
+            } else {
+                document.getElementById('loginPanel').classList.remove('hidden');
+                document.getElementById('adminContent').classList.add('hidden');
+            }
+        });
+
+        document.getElementById('loginBtn').onclick = async () => {
+            const email = document.getElementById('adminEmail').value;
+            const password = document.getElementById('adminPassword').value;
+            // Перенаправляем на главную для входа
+            window.location.href = 'index.html';
+        };
+
+        document.getElementById('logoutBtn').onclick = async () => {
+            await signOut(auth);
+            window.location.href = 'index.html';
+        };
+
+        // Загрузка плагинов
+        async function loadPlugins() {
+            const container = document.getElementById('pluginsList');
+            const snapshot = await getDocs(collection(db, "plugins"));
+            if (snapshot.empty) {
+                container.innerHTML = '<p>Плагинов нет</p>';
+                return;
+            }
+            let html = '';
+            snapshot.forEach(docSnap => {
+                const p = docSnap.data();
+                html += `
+                    <div class="item">
+                        <div>
+                            <strong>${p.name}</strong><br>
+                            <small>${p.description?.substring(0, 50)}</small>
+                        </div>
+                        <button class="delete-btn" data-id="${docSnap.id}">Удалить</button>
+                    </div>
+                `;
+            });
+            container.innerHTML = html;
+            document.querySelectorAll('.delete-btn').forEach(btn => {
+                btn.onclick = async () => {
+                    if (confirm('Удалить плагин?')) {
+                        await deleteDoc(doc(db, "plugins", btn.dataset.id));
+                        loadPlugins();
+                    }
+                };
+            });
+        }
+
+        document.getElementById('addPluginBtn').onclick = async () => {
+            const name = document.getElementById('pluginName').value;
+            const imageUrl = document.getElementById('pluginImage').value;
+            const description = document.getElementById('pluginDesc').value;
+            const downloadLink = document.getElementById('pluginDownload').value;
+            
+            if (!name || !downloadLink) {
+                alert('Заполните название и ссылку');
+                return;
+            }
+            
+            await addDoc(collection(db, "plugins"), {
+                name, imageUrl, description, downloadLink,
+                createdAt: new Date()
+            });
+            alert('Плагин добавлен');
+            document.getElementById('pluginName').value = '';
+            document.getElementById('pluginImage').value = '';
+            document.getElementById('pluginDesc').value = '';
+            document.getElementById('pluginDownload').value = '';
+            loadPlugins();
+        };
+
+        // Загрузка новостей
+        async function loadNews() {
+            const container = document.getElementById('newsList');
+            const snapshot = await getDocs(collection(db, "news"));
+            if (snapshot.empty) {
+                container.innerHTML = '<p>Новостей нет</p>';
+                return;
+            }
+            let html = '';
+            snapshot.forEach(docSnap => {
+                const n = docSnap.data();
+                html += `
+                    <div class="item">
+                        <div>
+                            <strong>${n.title}</strong><br>
+                            <small>${n.content?.substring(0, 50)}</small>
+                        </div>
+                        <button class="delete-news" data-id="${docSnap.id}">Удалить</button>
+                    </div>
+                `;
+            });
+            container.innerHTML = html;
+            document.querySelectorAll('.delete-news').forEach(btn => {
+                btn.onclick = async () => {
+                    if (confirm('Удалить новость?')) {
+                        await deleteDoc(doc(db, "news", btn.dataset.id));
+                        loadNews();
+                    }
+                };
+            });
+        }
+
+        document.getElementById('addNewsBtn').onclick = async () => {
+            const title = document.getElementById('newsTitle').value;
+            const content = document.getElementById('newsContent').value;
+            
+            if (!title || !content) {
+                alert('Заполните заголовок и текст');
+                return;
+            }
+            
+            await addDoc(collection(db, "news"), {
+                title, content,
+                createdAt: new Date()
+            });
+            alert('Новость добавлена');
+            document.getElementById('newsTitle').value = '';
+            document.getElementById('newsContent').value = '';
+            loadNews();
+        };
+
+        // Загрузка и сохранение описания хостинга
+        async function loadHostingDesc() {
+            const hostingRef = doc(db, "settings", "hosting");
+            const hostingDoc = await getDoc(hostingRef);
+            if (hostingDoc.exists()) {
+                document.getElementById('hostingDesc').value = hostingDoc.data().description;
+            }
+        }
+
+        document.getElementById('saveHostingBtn').onclick = async () => {
+            const description = document.getElementById('hostingDesc').value;
+            const hostingRef = doc(db, "settings", "hosting");
+            await updateDoc(hostingRef, { description: description });
+            document.getElementById('hostingStatus').innerText = '✅ Описание сохранено!';
+            setTimeout(() => {
+                document.getElementById('hostingStatus').innerText = '';
+            }, 3000);
+        };
+    </script>
+</body>
+</html>
